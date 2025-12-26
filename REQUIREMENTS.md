@@ -35,7 +35,7 @@
 
 ### Backend Infrastructure
 - **Hosting**: AWS S3 + CloudFront CDN
-- **API**: AWS API Gateway + Lambda
+- **API**: AWS API Gateway + Lambda (Rust)
 - **Database**: DynamoDB for score storage
 - **Architecture**: Serverless, pay-per-use model
 
@@ -50,6 +50,7 @@
 ### Prerequisites
 - AWS CLI configured with appropriate permissions
 - AWS SAM CLI for serverless deployment
+- Rust toolchain with musl target
 - Git for version control
 
 ### Infrastructure Components
@@ -60,11 +61,12 @@
 - CloudFront distribution for global CDN
 
 ### Deployment Process
-1. Build and package Lambda function
-2. Deploy infrastructure via CloudFormation
-3. Update frontend with API endpoints
-4. Upload static files to S3
-5. Configure CloudFront distribution
+1. Build Rust Lambda function for Linux
+2. Build and package with SAM
+3. Deploy infrastructure via CloudFormation
+4. Update frontend with API endpoints
+5. Upload static files to S3
+6. Configure CloudFront distribution
 
 ## Operational Requirements
 

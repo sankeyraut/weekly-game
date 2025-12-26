@@ -18,10 +18,22 @@ if ! command -v sam &> /dev/null; then
     exit 1
 fi
 
+# Check if Rust is installed
+if ! command -v cargo &> /dev/null; then
+    echo "❌ Rust is not installed. Please install it first."
+    exit 1
+fi
+
+# Add musl target if not present
+rustup target add x86_64-unknown-linux-musl
+
 # Set variables
 STACK_NAME="speed-click-game"
 BUCKET_NAME="speed-click-game-$(date +%s)"
 REGION=${AWS_DEFAULT_REGION:-us-east-1}
+
+echo "🦀 Building Rust Lambda..."
+./build.sh
 
 echo "📦 Building SAM application..."
 sam build

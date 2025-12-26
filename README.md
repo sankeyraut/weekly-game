@@ -20,6 +20,6 @@ A fast-paced web-based reaction game where players click on randomly appearing t
 ## Technology Stack
 
 - Frontend: HTML5, CSS3, Vanilla JavaScript
-- Backend: AWS Lambda + API Gateway
+- Backend: AWS Lambda (Rust) + API Gateway
 - Database: DynamoDB
 - Hosting: S3 + CloudFront

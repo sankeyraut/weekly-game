@@ -2,6 +2,11 @@
 .aws-sam/
 samconfig.toml
 
+# Rust
+target/
+bootstrap
+Cargo.lock
+
 # Backup files
 *.bak
 
@@ -25,8 +30,3 @@ logs/
 
 # Node modules (if added later)
 node_modules/
-
-# Python
-__pycache__/
-*.pyc
-*.pyo
