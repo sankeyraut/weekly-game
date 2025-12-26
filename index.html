@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Speed Click Game</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 20px;
+            font-family: Arial, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            text-align: center;
+        }
+        
+        .game-container {
+            max-width: 800px;
+            margin: 0 auto;
+            position: relative;
+        }
+        
+        .game-area {
+            width: 600px;
+            height: 400px;
+            background: rgba(255,255,255,0.1);
+            border: 2px solid white;
+            margin: 20px auto;
+            position: relative;
+            border-radius: 10px;
+        }
+        
+        .target {
+            width: 50px;
+            height: 50px;
+            background: #ff4757;
+            border-radius: 50%;
+            position: absolute;
+            cursor: pointer;
+            animation: pulse 0.5s infinite alternate;
+        }
+        
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            100% { transform: scale(1.1); }
+        }
+        
+        .ui {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin: 20px 0;
+        }
+        
+        .score, .timer {
+            font-size: 24px;
+            font-weight: bold;
+        }
+        
+        button {
+            padding: 15px 30px;
+            font-size: 18px;
+            background: #2ed573;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+        
+        button:hover {
+            background: #26d0ce;
+        }
+        
+        button:disabled {
+            background: #666;
+            cursor: not-allowed;
+        }
+        
+        .leaderboard {
+            background: rgba(255,255,255,0.1);
+            padding: 20px;
+            border-radius: 10px;
+            margin-top: 20px;
+        }
+        
+        .leaderboard h3 {
+            margin-top: 0;
+        }
+        
+        .leaderboard-entry {
+            display: flex;
+            justify-content: space-between;
+            padding: 5px 0;
+            border-bottom: 1px solid rgba(255,255,255,0.2);
+        }
+        
+        .name-input {
+            padding: 10px;
+            margin: 10px;
+            border: none;
+            border-radius: 5px;
+            font-size: 16px;
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <h1>Speed Click Game</h1>
+        
+        <div class="ui">
+            <div class="score">Score: <span id="score">0</span></div>
+            <button id="startBtn" onclick="startGame()">Start Game</button>
+            <div class="timer">Time: <span id="timer">30</span>s</div>
+        </div>
+        
+        <div class="game-area" id="gameArea"></div>
+        
+        <div id="gameOver" style="display: none;">
+            <h2>Game Over!</h2>
+            <p>Final Score: <span id="finalScore">0</span></p>
+            <input type="text" id="playerName" class="name-input" placeholder="Enter your name" maxlength="20">
+            <button onclick="submitScore()">Submit Score</button>
+        </div>
+        
+        <div class="leaderboard">
+            <h3>Leaderboard</h3>
+            <div id="leaderboard">Loading...</div>
+        </div>
+    </div>
+
+    <script>
+        let gameState = {
+            score: 0,
+            timeLeft: 30,
+            gameActive: false,
+            targetCount: 0,
+            startTime: 0
+        };
+
+        let gameTimer;
+        let targetTimer;
+
+        function startGame() {
+            gameState = {
+                score: 0,
+                timeLeft: 30,
+                gameActive: true,
+                targetCount: 0,
+                startTime: Date.now()
+            };
+            
+            document.getElementById('score').textContent = '0';
+            document.getElementById('timer').textContent = '30';
+            document.getElementById('startBtn').disabled = true;
+            document.getElementById('gameOver').style.display = 'none';
+            document.getElementById('gameArea').innerHTML = '';
+            
+            gameTimer = setInterval(updateTimer, 1000);
+            spawnTarget();
+        }
+
+        function updateTimer() {
+            gameState.timeLeft--;
+            document.getElementById('timer').textContent = gameState.timeLeft;
+            
+            if (gameState.timeLeft <= 0) {
+                endGame();
+            }
+        }
+
+        function spawnTarget() {
+            if (!gameState.gameActive) return;
+            
+            const gameArea = document.getElementById('gameArea');
+            const target = document.createElement('div');
+            target.className = 'target';
+            
+            const maxX = gameArea.clientWidth - 50;
+            const maxY = gameArea.clientHeight - 50;
+            
+            target.style.left = Math.random() * maxX + 'px';
+            target.style.top = Math.random() * maxY + 'px';
+            
+            const spawnTime = Date.now();
+            target.onclick = () => hitTarget(target, spawnTime);
+            
+            gameArea.appendChild(target);
+            gameState.targetCount++;
+            
+            setTimeout(() => {
+                if (target.parentNode) {
+                    target.remove();
+                }
+            }, 2000);
+            
+            targetTimer = setTimeout(spawnTarget, Math.random() * 1000 + 500);
+        }
+
+        function hitTarget(target, spawnTime) {
+            const hitTime = Date.now();
+            const reactionTime = hitTime - spawnTime;
+            
+            let points = 100;
+            if (reactionTime < 500) points += 50;
+            if (reactionTime < 300) points += 50;
+            
+            gameState.score += points;
+            document.getElementById('score').textContent = gameState.score;
+            
+            target.remove();
+        }
+
+        function endGame() {
+            gameState.gameActive = false;
+            clearInterval(gameTimer);
+            clearTimeout(targetTimer);
+            
+            document.getElementById('startBtn').disabled = false;
+            document.getElementById('finalScore').textContent = gameState.score;
+            document.getElementById('gameOver').style.display = 'block';
+            document.getElementById('gameArea').innerHTML = '';
+        }
+
+        async function submitScore() {
+            const name = document.getElementById('playerName').value.trim();
+            if (!name) {
+                alert('Please enter your name');
+                return;
+            }
+            
+            try {
+                const response = await fetch('https://your-api-gateway-url/scores', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        name: name,
+                        score: gameState.score,
+                        timestamp: new Date().toISOString()
+                    })
+                });
+                
+                if (response.ok) {
+                    document.getElementById('playerName').value = '';
+                    loadLeaderboard();
+                } else {
+                    alert('Failed to submit score');
+                }
+            } catch (error) {
+                console.error('Error submitting score:', error);
+                alert('Failed to submit score');
+            }
+        }
+
+        async function loadLeaderboard() {
+            try {
+                const response = await fetch('https://your-api-gateway-url/scores');
+                const scores = await response.json();
+                
+                const leaderboard = document.getElementById('leaderboard');
+                leaderboard.innerHTML = scores.slice(0, 10).map((score, index) => 
+                    `<div class="leaderboard-entry">
+                        <span>${index + 1}. ${score.name}</span>
+                        <span>${score.score}</span>
+                    </div>`
+                ).join('');
+            } catch (error) {
+                console.error('Error loading leaderboard:', error);
+                document.getElementById('leaderboard').innerHTML = 'Failed to load leaderboard';
+            }
+        }
+
+        // Load leaderboard on page load
+        loadLeaderboard();
+    </script>
+</body>
+</html>
