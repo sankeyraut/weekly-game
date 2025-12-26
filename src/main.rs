@@ -10,6 +10,7 @@ use chrono::Utc;
 struct ScoreRequest {
     name: String,
     score: i32,
+    level: Option<i32>,
     timestamp: Option<String>,
 }
 
@@ -17,6 +18,7 @@ struct ScoreRequest {
 struct ScoreResponse {
     name: String,
     score: i32,
+    level: i32,
     timestamp: String,
 }
 
@@ -74,11 +76,13 @@ async fn submit_score(payload: Value, client: &Client, headers: Value) -> Result
     let id = Uuid::new_v4().to_string();
     let timestamp = score_req.timestamp.unwrap_or_else(|| Utc::now().to_rfc3339());
     let name = score_req.name.chars().take(20).collect::<String>();
+    let level = score_req.level.unwrap_or(1);
 
     let mut item = HashMap::new();
     item.insert("id".to_string(), AttributeValue::S(id));
     item.insert("name".to_string(), AttributeValue::S(name));
     item.insert("score".to_string(), AttributeValue::N(score_req.score.to_string()));
+    item.insert("level".to_string(), AttributeValue::N(level.to_string()));
     item.insert("timestamp".to_string(), AttributeValue::S(timestamp));
 
     client
@@ -106,14 +110,16 @@ async fn get_leaderboard(client: &Client, headers: Value) -> Result<Value, Error
     
     if let Some(items) = response.items {
         for item in items {
-            if let (Some(name), Some(score), Some(timestamp)) = (
+            if let (Some(name), Some(score), Some(level), Some(timestamp)) = (
                 item.get("name").and_then(|v| v.as_s().ok()),
                 item.get("score").and_then(|v| v.as_n().ok().and_then(|s| s.parse::<i32>().ok())),
+                item.get("level").and_then(|v| v.as_n().ok().and_then(|s| s.parse::<i32>().ok())),
                 item.get("timestamp").and_then(|v| v.as_s().ok())
             ) {
                 scores.push(ScoreResponse {
                     name: name.clone(),
                     score,
+                    level,
                     timestamp: timestamp.clone(),
                 });
             }

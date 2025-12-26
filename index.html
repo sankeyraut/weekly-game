@@ -52,9 +52,32 @@
             margin: 20px 0;
         }
         
-        .score, .timer {
+        .score, .timer, .level {
             font-size: 24px;
             font-weight: bold;
+        }
+        
+        .level-info {
+            background: rgba(255,255,255,0.1);
+            padding: 10px;
+            border-radius: 5px;
+            margin: 10px 0;
+            text-align: center;
+        }
+        
+        .progress-bar {
+            width: 100%;
+            height: 10px;
+            background: rgba(255,255,255,0.2);
+            border-radius: 5px;
+            margin: 5px 0;
+        }
+        
+        .progress-fill {
+            height: 100%;
+            background: #2ed573;
+            border-radius: 5px;
+            transition: width 0.3s;
         }
         
         button {
@@ -110,17 +133,26 @@
         
         <div class="ui">
             <div class="score">Score: <span id="score">0</span></div>
+            <div class="level">Level: <span id="level">1</span></div>
             <button id="startBtn" onclick="startGame()">Start Game</button>
             <div class="timer">Time: <span id="timer">30</span>s</div>
+        </div>
+        
+        <div class="level-info">
+            <div>Target: <span id="levelTarget">500</span> points to advance</div>
+            <div class="progress-bar">
+                <div class="progress-fill" id="progressFill" style="width: 0%"></div>
+            </div>
         </div>
         
         <div class="game-area" id="gameArea"></div>
         
         <div id="gameOver" style="display: none;">
-            <h2>Game Over!</h2>
-            <p>Final Score: <span id="finalScore">0</span></p>
+            <h2 id="gameOverTitle">Game Over!</h2>
+            <p id="gameOverMessage">Final Score: <span id="finalScore">0</span></p>
             <input type="text" id="playerName" class="name-input" placeholder="Enter your name" maxlength="20">
             <button onclick="submitScore()">Submit Score</button>
+            <button onclick="restartGame()" style="margin-left: 10px;">Play Again</button>
         </div>
         
         <div class="leaderboard">
@@ -132,11 +164,24 @@
     <script>
         let gameState = {
             score: 0,
+            level: 1,
             timeLeft: 30,
             gameActive: false,
             targetCount: 0,
-            startTime: 0
+            startTime: 0,
+            levelStartScore: 0,
+            maxLevel: parseInt(localStorage.getItem('maxLevel')) || 1
         };
+
+        const LEVELS = [
+            { target: 500, spawnRate: 1000, targetLife: 2000, targetSize: 50 },
+            { target: 800, spawnRate: 800, targetLife: 1800, targetSize: 45 },
+            { target: 1200, spawnRate: 600, targetLife: 1600, targetSize: 40 },
+            { target: 1800, spawnRate: 500, targetLife: 1400, targetSize: 35 },
+            { target: 2500, spawnRate: 400, targetLife: 1200, targetSize: 30 },
+            { target: 3500, spawnRate: 300, targetLife: 1000, targetSize: 25 },
+            { target: 5000, spawnRate: 250, targetLife: 800, targetSize: 20 }
+        ];
 
         let gameTimer;
         let targetTimer;
@@ -144,14 +189,16 @@
         function startGame() {
             gameState = {
                 score: 0,
+                level: 1,
                 timeLeft: 30,
                 gameActive: true,
                 targetCount: 0,
-                startTime: Date.now()
+                startTime: Date.now(),
+                levelStartScore: 0,
+                maxLevel: parseInt(localStorage.getItem('maxLevel')) || 1
             };
             
-            document.getElementById('score').textContent = '0';
-            document.getElementById('timer').textContent = '30';
+            updateUI();
             document.getElementById('startBtn').disabled = true;
             document.getElementById('gameOver').style.display = 'none';
             document.getElementById('gameArea').innerHTML = '';
@@ -160,13 +207,64 @@
             spawnTarget();
         }
 
-        function updateTimer() {
-            gameState.timeLeft--;
+        function updateUI() {
+            document.getElementById('score').textContent = gameState.score;
+            document.getElementById('level').textContent = gameState.level;
             document.getElementById('timer').textContent = gameState.timeLeft;
             
+            const levelConfig = LEVELS[Math.min(gameState.level - 1, LEVELS.length - 1)];
+            const levelProgress = (gameState.score - gameState.levelStartScore) / levelConfig.target;
+            
+            document.getElementById('levelTarget').textContent = levelConfig.target;
+            document.getElementById('progressFill').style.width = Math.min(levelProgress * 100, 100) + '%';
+        }
+
+        function updateTimer() {
+            gameState.timeLeft--;
+            updateUI();
+            
             if (gameState.timeLeft <= 0) {
-                endGame();
+                checkLevelCompletion();
             }
+        }
+
+        function checkLevelCompletion() {
+            const levelConfig = LEVELS[Math.min(gameState.level - 1, LEVELS.length - 1)];
+            const levelScore = gameState.score - gameState.levelStartScore;
+            
+            if (levelScore >= levelConfig.target) {
+                // Level passed
+                if (gameState.level < LEVELS.length) {
+                    nextLevel();
+                } else {
+                    // Game completed
+                    endGame('🎉 Congratulations! You completed all levels!');
+                }
+            } else {
+                // Level failed
+                endGame(`❌ Level ${gameState.level} Failed! Needed ${levelConfig.target} points, got ${levelScore}.`);
+            }
+        }
+
+        function nextLevel() {
+            gameState.level++;
+            gameState.levelStartScore = gameState.score;
+            gameState.timeLeft = 30;
+            
+            // Update max level reached
+            if (gameState.level > gameState.maxLevel) {
+                gameState.maxLevel = gameState.level;
+                localStorage.setItem('maxLevel', gameState.maxLevel);
+            }
+            
+            updateUI();
+            
+            // Brief pause before next level
+            setTimeout(() => {
+                if (gameState.gameActive) {
+                    spawnTarget();
+                }
+            }, 1000);
         }
 
         function spawnTarget() {
@@ -176,8 +274,14 @@
             const target = document.createElement('div');
             target.className = 'target';
             
-            const maxX = gameArea.clientWidth - 50;
-            const maxY = gameArea.clientHeight - 50;
+            const levelConfig = LEVELS[Math.min(gameState.level - 1, LEVELS.length - 1)];
+            const targetSize = levelConfig.targetSize;
+            
+            target.style.width = targetSize + 'px';
+            target.style.height = targetSize + 'px';
+            
+            const maxX = gameArea.clientWidth - targetSize;
+            const maxY = gameArea.clientHeight - targetSize;
             
             target.style.left = Math.random() * maxX + 'px';
             target.style.top = Math.random() * maxY + 'px';
@@ -192,9 +296,10 @@
                 if (target.parentNode) {
                     target.remove();
                 }
-            }, 2000);
+            }, levelConfig.targetLife);
             
-            targetTimer = setTimeout(spawnTarget, Math.random() * 1000 + 500);
+            const nextSpawn = Math.random() * levelConfig.spawnRate + levelConfig.spawnRate * 0.5;
+            targetTimer = setTimeout(spawnTarget, nextSpawn);
         }
 
         function hitTarget(target, spawnTime) {
@@ -205,21 +310,30 @@
             if (reactionTime < 500) points += 50;
             if (reactionTime < 300) points += 50;
             
+            // Level multiplier
+            points *= gameState.level;
+            
             gameState.score += points;
-            document.getElementById('score').textContent = gameState.score;
+            updateUI();
             
             target.remove();
         }
 
-        function endGame() {
+        function endGame(message = 'Game Over!') {
             gameState.gameActive = false;
             clearInterval(gameTimer);
             clearTimeout(targetTimer);
             
             document.getElementById('startBtn').disabled = false;
-            document.getElementById('finalScore').textContent = gameState.score;
+            document.getElementById('gameOverTitle').textContent = message.includes('🎉') ? 'Victory!' : 'Game Over!';
+            document.getElementById('gameOverMessage').innerHTML = message + `<br>Final Score: <span id="finalScore">${gameState.score}</span>`;
             document.getElementById('gameOver').style.display = 'block';
             document.getElementById('gameArea').innerHTML = '';
+        }
+
+        function restartGame() {
+            document.getElementById('gameOver').style.display = 'none';
+            startGame();
         }
 
         async function submitScore() {
@@ -238,6 +352,7 @@
                     body: JSON.stringify({
                         name: name,
                         score: gameState.score,
+                        level: gameState.level,
                         timestamp: new Date().toISOString()
                     })
                 });
@@ -262,7 +377,7 @@
                 const leaderboard = document.getElementById('leaderboard');
                 leaderboard.innerHTML = scores.slice(0, 10).map((score, index) => 
                     `<div class="leaderboard-entry">
-                        <span>${index + 1}. ${score.name}</span>
+                        <span>${index + 1}. ${score.name} (L${score.level || 1})</span>
                         <span>${score.score}</span>
                     </div>`
                 ).join('');
@@ -272,7 +387,8 @@
             }
         }
 
-        // Load leaderboard on page load
+        // Initialize UI on page load
+        updateUI();
         loadLeaderboard();
     </script>
 </body>
