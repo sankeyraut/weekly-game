@@ -55,6 +55,15 @@ podman run -d \
 
 # Start Rust API on host
 echo "🦀 Starting Rust API on host..."
+
+# Check if port 3000 is already in use
+if lsof -i :3000 >/dev/null 2>&1; then
+    echo "⚠️  Port 3000 is in use, killing existing processes..."
+    pkill -f "leaderboard-api" 2>/dev/null || true
+    pkill -f "cargo run" 2>/dev/null || true
+    sleep 2
+fi
+
 export DATABASE_URL=postgres://leaderboard:password@localhost:5432/leaderboard
 export REDIS_URL=redis://localhost:6379
 export RUST_LOG=info

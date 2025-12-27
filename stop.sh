@@ -10,6 +10,14 @@ if [ -f .api.pid ]; then
     rm -f .api.pid
 fi
 
+# Kill any remaining leaderboard-api processes
+echo "🔍 Checking for remaining API processes..."
+pkill -f "leaderboard-api" 2>/dev/null || true
+pkill -f "cargo run" 2>/dev/null || true
+
+# Wait a moment for processes to terminate
+sleep 2
+
 # Stop all containers
 echo "🐳 Stopping containers..."
 podman stop leaderboard-nginx leaderboard-valkey leaderboard-postgres 2>/dev/null || true
