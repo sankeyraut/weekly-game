@@ -2,15 +2,11 @@
 target/
 Cargo.lock
 
+# Runtime files
+.api.pid
+
 # Environment
 .env
-
-# Containers
-.aws-sam/
-samconfig.toml
-
-# Backup files
-*.bak
 
 # OS files
 .DS_Store
