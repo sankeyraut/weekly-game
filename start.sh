@@ -2,7 +2,7 @@
 
 set -e
 
-echo "🚀 Starting complete Leaderboard system with Podman..."
+echo "🚀 Starting complete Leaderboard system..."
 
 # Check if podman is installed
 if ! command -v podman &> /dev/null; then
@@ -43,66 +43,34 @@ podman run -d \
 echo "⏳ Waiting for databases to start..."
 sleep 10
 
-# Build Rust API with correct architecture
-echo "🦀 Building Rust API..."
-cargo build --release
-
-# Create Rust API container with proper architecture handling
-echo "🐳 Creating Rust API container..."
-cat > Dockerfile.api << 'EOF'
-FROM debian:bookworm-slim
-RUN apt-get update && apt-get install -y ca-certificates && rm -rf /var/lib/apt/lists/*
-WORKDIR /app
-COPY target/release/leaderboard-api /app/
-COPY migrations /app/migrations/
-RUN chmod +x /app/leaderboard-api
-EXPOSE 3000
-CMD ["./leaderboard-api"]
-EOF
-
-# Build for current architecture
-ARCH=$(uname -m)
-if [ "$ARCH" = "arm64" ]; then
-    PLATFORM="linux/arm64"
-else
-    PLATFORM="linux/amd64"
-fi
-
-podman build --platform=$PLATFORM -f Dockerfile.api -t leaderboard-api .
-rm Dockerfile.api
-
-# Start Rust API
-echo "🚀 Starting Rust API..."
-podman run -d \
-    --name leaderboard-api \
-    --network leaderboard-net \
-    --platform=$PLATFORM \
-    -e DATABASE_URL=postgres://leaderboard:password@leaderboard-postgres:5432/leaderboard \
-    -e REDIS_URL=redis://leaderboard-valkey:6379 \
-    -e RUST_LOG=info \
-    leaderboard-api
-
-# Wait for API to start
-echo "⏳ Waiting for API to start..."
-sleep 5
-
-# Start nginx web server
+# Start nginx web server with host gateway for API access
 echo "🌐 Starting nginx web server..."
 podman run -d \
     --name leaderboard-nginx \
-    --network leaderboard-net \
+    --add-host=host.containers.internal:host-gateway \
     -p 8080:80 \
-    -v $(pwd)/nginx.conf:/etc/nginx/nginx.conf:ro \
+    -v $(pwd)/nginx-host.conf:/etc/nginx/nginx.conf:ro \
     -v $(pwd)/index.html:/usr/share/nginx/html/index.html:ro \
     nginx:alpine
+
+# Start Rust API on host
+echo "🦀 Starting Rust API on host..."
+export DATABASE_URL=postgres://leaderboard:password@localhost:5432/leaderboard
+export REDIS_URL=redis://localhost:6379
+export RUST_LOG=info
+
+# Run API in background and save PID
+cargo run &
+API_PID=$!
+echo $API_PID > .api.pid
 
 echo ""
 echo "✅ Complete Leaderboard system is running!"
 echo "🌐 Web App: http://localhost:8080"
-echo "🔗 API (via nginx): http://localhost:8080/api/"
-echo "📊 Health Check: http://localhost:8080/health"
+echo "🔗 API Health: http://localhost:8080/health"
+echo "📊 Direct API: http://localhost:3000"
 echo ""
 echo "📋 Container Status:"
 podman ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
 echo ""
-echo "🛑 To stop all: ./stop.sh"
+echo "🛑 To stop: ./stop.sh"
