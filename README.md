@@ -1,36 +1,133 @@
-# Speed Click Game
+# Leaderboard API
 
-A progressive web-based reaction game with multiple difficulty levels. Click targets as fast as possible to advance through increasingly challenging stages!
+A high-performance web-based leaderboard API built with Rust, using Valkey for real-time rankings and PostgreSQL for persistent storage.
 
-## How to Play
+## Features
 
-1. Click the "Start Game" button
-2. Targets will appear randomly on the screen
-3. Click each target as quickly as possible
-4. Each level has a score target to advance (30 seconds per level)
-5. **Miss the target score = Game Over!**
-6. Levels get harder: smaller targets, faster spawning, shorter lifespan
-7. Complete all 7 levels to win!
+### Core Leaderboard Functionality
+- **Submit Scores**: POST scores with player name, game ID, and metadata
+- **Real-time Rankings**: Valkey-powered sorted sets for instant leaderboard updates
+- **Persistent Storage**: PostgreSQL for reliable data persistence
+- **Multi-game Support**: Separate leaderboards per game ID
+- **Player History**: Track all scores for individual players
+- **Flexible Queries**: Pagination, top-N, and player-specific endpoints
 
-## Level Progression
+### API Endpoints
 
-- **Level 1**: 500 points needed, 50px targets, 2s lifespan
-- **Level 2**: 800 points needed, 45px targets, 1.8s lifespan  
-- **Level 3**: 1200 points needed, 40px targets, 1.6s lifespan
-- **Level 4**: 1800 points needed, 35px targets, 1.4s lifespan
-- **Level 5**: 2500 points needed, 30px targets, 1.2s lifespan
-- **Level 6**: 3500 points needed, 25px targets, 1s lifespan
-- **Level 7**: 5000 points needed, 20px targets, 0.8s lifespan
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/health` | Health check |
+| POST | `/scores` | Submit a new score |
+| GET | `/leaderboard/{game_id}` | Get leaderboard with pagination |
+| GET | `/leaderboard/{game_id}/top/{limit}` | Get top N scores |
+| GET | `/player/{player_name}/scores` | Get all scores for a player |
+| GET | `/games` | List all games with statistics |
 
-## Scoring System
+### Technology Stack
+- **Backend**: Rust with Axum web framework
+- **Ranking**: Valkey (Redis-compatible) for sorted sets
+- **Persistence**: PostgreSQL with optimized indexes
+- **Containerization**: Podman with reusable containers
+- **Migrations**: SQLx for database schema management
 
-- Base points: 100 per target × level multiplier
-- Speed bonus: +50 for <500ms, +100 for <300ms
-- Progress tracked per level with visual progress bar
+## Quick Start
 
-## Technology Stack
+### Prerequisites
+- Podman installed
+- curl and jq for testing (optional)
 
-- Frontend: HTML5, CSS3, Vanilla JavaScript
-- Backend: AWS Lambda (Rust) + API Gateway
-- Database: DynamoDB
-- Hosting: S3 + CloudFront
+### 1. Start the Services
+```bash
+./start.sh
+```
+
+This will:
+- Start PostgreSQL container with persistent volume
+- Start Valkey container with persistent volume  
+- Build and start the Rust API server
+- Run database migrations automatically
+
+### 2. Test the API
+```bash
+./test-api.sh
+```
+
+### 3. Stop the Services
+```bash
+./stop.sh
+```
+
+## Usage Examples
+
+### Submit a Score
+```bash
+curl -X POST http://localhost:3000/scores \
+  -H "Content-Type: application/json" \
+  -d '{
+    "player_name": "Alice",
+    "score": 1500,
+    "game_id": "speed-click",
+    "metadata": {"level": 3, "time": 30}
+  }'
+```
+
+### Get Leaderboard
+```bash
+curl http://localhost:3000/leaderboard/speed-click?limit=10&offset=0
+```
+
+### Get Top 5 Scores
+```bash
+curl http://localhost:3000/leaderboard/speed-click/top/5
+```
+
+## Architecture
+
+### Data Flow
+1. **Score Submission**: Stored in both PostgreSQL (persistence) and Valkey (ranking)
+2. **Leaderboard Queries**: Fast retrieval from Valkey sorted sets
+3. **Player History**: Detailed queries from PostgreSQL with metadata
+4. **Game Statistics**: Aggregated from PostgreSQL
+
+### Performance Features
+- **Valkey Sorted Sets**: O(log N) insertions and range queries
+- **PostgreSQL Indexes**: Optimized for leaderboard and player queries
+- **Connection Pooling**: Efficient database connections
+- **CORS Support**: Ready for web frontend integration
+
+### Container Reuse
+- **Persistent Volumes**: Data survives container restarts
+- **Named Containers**: Easy management and reuse
+- **Health Checks**: Ensures services are ready before API starts
+- **Network Isolation**: Secure inter-container communication
+
+## Development
+
+### Run Locally (without containers)
+```bash
+# Start PostgreSQL and Valkey containers only
+podman run -d --name postgres -p 5432:5432 -e POSTGRES_DB=leaderboard -e POSTGRES_USER=leaderboard -e POSTGRES_PASSWORD=password postgres:16-alpine
+podman run -d --name valkey -p 6379:6379 valkey/valkey:7.2-alpine
+
+# Run the API locally
+cargo run
+```
+
+### Database Migrations
+Migrations run automatically on startup, or manually with:
+```bash
+sqlx migrate run --database-url postgres://leaderboard:password@localhost:5432/leaderboard
+```
+
+## Configuration
+
+Environment variables (see `.env`):
+- `DATABASE_URL`: PostgreSQL connection string
+- `REDIS_URL`: Valkey/Redis connection string  
+- `RUST_LOG`: Logging level (info, debug, etc.)
+
+## Monitoring
+
+- **Health Endpoint**: `/health` returns service status
+- **Logs**: Container logs via `podman logs leaderboard-api`
+- **Metrics**: Built-in tracing for request monitoring

@@ -1,142 +1,246 @@
-use lambda_runtime::{run, service_fn, Error, LambdaEvent};
-use aws_sdk_dynamodb::{Client, types::AttributeValue};
+use axum::{
+    extract::{Path, Query, State},
+    http::StatusCode,
+    response::Json,
+    routing::{get, post},
+    Router,
+};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use sqlx::{PgPool, Row};
 use std::collections::HashMap;
+use tower_http::cors::CorsLayer;
 use uuid::Uuid;
-use chrono::Utc;
+
+mod leaderboard;
+use leaderboard::LeaderboardService;
+
+#[derive(Clone)]
+pub struct AppState {
+    db: PgPool,
+    leaderboard: LeaderboardService,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct ScoreSubmission {
+    pub player_name: String,
+    pub score: i64,
+    pub game_id: String,
+    pub metadata: Option<serde_json::Value>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct LeaderboardEntry {
+    pub rank: i64,
+    pub player_name: String,
+    pub score: i64,
+    pub game_id: String,
+    pub submitted_at: chrono::DateTime<chrono::Utc>,
+    pub metadata: Option<serde_json::Value>,
+}
 
 #[derive(Deserialize)]
-struct ScoreRequest {
-    name: String,
-    score: i32,
-    level: Option<i32>,
-    timestamp: Option<String>,
-}
-
-#[derive(Serialize)]
-struct ScoreResponse {
-    name: String,
-    score: i32,
-    level: i32,
-    timestamp: String,
-}
-
-async fn function_handler(event: LambdaEvent<Value>) -> Result<Value, Error> {
-    let headers = json!({
-        "Content-Type": "application/json",
-        "Access-Control-Allow-Origin": "*",
-        "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-        "Access-Control-Allow-Headers": "Content-Type"
-    });
-
-    let http_method = event.payload["httpMethod"].as_str().unwrap_or("");
-    
-    if http_method == "OPTIONS" {
-        return Ok(json!({
-            "statusCode": 200,
-            "headers": headers,
-            "body": ""
-        }));
-    }
-
-    let config = aws_config::load_from_env().await;
-    let client = Client::new(&config);
-
-    match http_method {
-        "POST" => submit_score(event.payload, &client, headers).await,
-        "GET" => get_leaderboard(&client, headers).await,
-        _ => Ok(json!({
-            "statusCode": 405,
-            "headers": headers,
-            "body": json!({"error": "Method not allowed"}).to_string()
-        }))
-    }
-}
-
-async fn submit_score(payload: Value, client: &Client, headers: Value) -> Result<Value, Error> {
-    let body_str = payload["body"].as_str().unwrap_or("{}");
-    let score_req: ScoreRequest = match serde_json::from_str(body_str) {
-        Ok(req) => req,
-        Err(_) => return Ok(json!({
-            "statusCode": 400,
-            "headers": headers,
-            "body": json!({"error": "Invalid input"}).to_string()
-        }))
-    };
-
-    if score_req.name.is_empty() {
-        return Ok(json!({
-            "statusCode": 400,
-            "headers": headers,
-            "body": json!({"error": "Invalid input"}).to_string()
-        }));
-    }
-
-    let id = Uuid::new_v4().to_string();
-    let timestamp = score_req.timestamp.unwrap_or_else(|| Utc::now().to_rfc3339());
-    let name = score_req.name.chars().take(20).collect::<String>();
-    let level = score_req.level.unwrap_or(1);
-
-    let mut item = HashMap::new();
-    item.insert("id".to_string(), AttributeValue::S(id));
-    item.insert("name".to_string(), AttributeValue::S(name));
-    item.insert("score".to_string(), AttributeValue::N(score_req.score.to_string()));
-    item.insert("level".to_string(), AttributeValue::N(level.to_string()));
-    item.insert("timestamp".to_string(), AttributeValue::S(timestamp));
-
-    client
-        .put_item()
-        .table_name("SpeedClickScores")
-        .set_item(Some(item))
-        .send()
-        .await?;
-
-    Ok(json!({
-        "statusCode": 200,
-        "headers": headers,
-        "body": json!({"message": "Score submitted successfully"}).to_string()
-    }))
-}
-
-async fn get_leaderboard(client: &Client, headers: Value) -> Result<Value, Error> {
-    let response = client
-        .scan()
-        .table_name("SpeedClickScores")
-        .send()
-        .await?;
-
-    let mut scores: Vec<ScoreResponse> = Vec::new();
-    
-    if let Some(items) = response.items {
-        for item in items {
-            if let (Some(name), Some(score), Some(level), Some(timestamp)) = (
-                item.get("name").and_then(|v| v.as_s().ok()),
-                item.get("score").and_then(|v| v.as_n().ok().and_then(|s| s.parse::<i32>().ok())),
-                item.get("level").and_then(|v| v.as_n().ok().and_then(|s| s.parse::<i32>().ok())),
-                item.get("timestamp").and_then(|v| v.as_s().ok())
-            ) {
-                scores.push(ScoreResponse {
-                    name: name.clone(),
-                    score,
-                    level,
-                    timestamp: timestamp.clone(),
-                });
-            }
-        }
-    }
-
-    scores.sort_by(|a, b| b.score.cmp(&a.score));
-    scores.truncate(10);
-
-    Ok(json!({
-        "statusCode": 200,
-        "headers": headers,
-        "body": serde_json::to_string(&scores)?
-    }))
+pub struct LeaderboardQuery {
+    pub limit: Option<i64>,
+    pub offset: Option<i64>,
 }
 
 #[tokio::main]
-async fn main() -> Result<(), Error> {
-    run(service_fn(function_handler)).await
+async fn main() -> anyhow::Result<()> {
+    tracing_subscriber::init();
+    dotenvy::dotenv().ok();
+
+    let database_url = std::env::var("DATABASE_URL")
+        .unwrap_or_else(|_| "postgres://leaderboard:password@localhost:5432/leaderboard".to_string());
+    let redis_url = std::env::var("REDIS_URL")
+        .unwrap_or_else(|_| "redis://localhost:6379".to_string());
+
+    let db = PgPool::connect(&database_url).await?;
+    sqlx::migrate!("./migrations").run(&db).await?;
+
+    let leaderboard = LeaderboardService::new(&redis_url).await?;
+
+    let state = AppState { db, leaderboard };
+
+    let app = Router::new()
+        .route("/health", get(health_check))
+        .route("/scores", post(submit_score))
+        .route("/leaderboard/:game_id", get(get_leaderboard))
+        .route("/leaderboard/:game_id/top/:limit", get(get_top_scores))
+        .route("/player/:player_name/scores", get(get_player_scores))
+        .route("/games", get(list_games))
+        .layer(CorsLayer::permissive())
+        .with_state(state);
+
+    let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await?;
+    tracing::info!("Leaderboard API listening on http://0.0.0.0:3000");
+    
+    axum::serve(listener, app).await?;
+    Ok(())
+}
+
+async fn health_check() -> Json<serde_json::Value> {
+    Json(serde_json::json!({"status": "healthy", "timestamp": chrono::Utc::now()}))
+}
+
+async fn submit_score(
+    State(state): State<AppState>,
+    Json(submission): Json<ScoreSubmission>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let score_id = Uuid::new_v4();
+    let now = chrono::Utc::now();
+
+    // Store in PostgreSQL
+    let result = sqlx::query!(
+        r#"
+        INSERT INTO scores (id, player_name, score, game_id, submitted_at, metadata)
+        VALUES ($1, $2, $3, $4, $5, $6)
+        "#,
+        score_id,
+        submission.player_name,
+        submission.score,
+        submission.game_id,
+        now,
+        submission.metadata
+    )
+    .execute(&state.db)
+    .await;
+
+    if result.is_err() {
+        return Err(StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    // Update Valkey leaderboard
+    if let Err(_) = state.leaderboard.add_score(
+        &submission.game_id,
+        &submission.player_name,
+        submission.score,
+    ).await {
+        return Err(StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    Ok(Json(serde_json::json!({
+        "id": score_id,
+        "message": "Score submitted successfully"
+    })))
+}
+
+async fn get_leaderboard(
+    Path(game_id): Path<String>,
+    Query(params): Query<LeaderboardQuery>,
+    State(state): State<AppState>,
+) -> Result<Json<Vec<LeaderboardEntry>>, StatusCode> {
+    let limit = params.limit.unwrap_or(10).min(100);
+    let offset = params.offset.unwrap_or(0);
+
+    let rankings = state.leaderboard.get_top_scores(&game_id, limit, offset).await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    let mut entries = Vec::new();
+    for (rank, (player_name, score)) in rankings.into_iter().enumerate() {
+        // Get additional data from PostgreSQL
+        let row = sqlx::query!(
+            r#"
+            SELECT submitted_at, metadata
+            FROM scores
+            WHERE player_name = $1 AND game_id = $2 AND score = $3
+            ORDER BY submitted_at DESC
+            LIMIT 1
+            "#,
+            player_name,
+            game_id,
+            score
+        )
+        .fetch_optional(&state.db)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+        if let Some(row) = row {
+            entries.push(LeaderboardEntry {
+                rank: (offset + rank as i64 + 1),
+                player_name,
+                score,
+                game_id: game_id.clone(),
+                submitted_at: row.submitted_at,
+                metadata: row.metadata,
+            });
+        }
+    }
+
+    Ok(Json(entries))
+}
+
+async fn get_top_scores(
+    Path((game_id, limit)): Path<(String, i64)>,
+    State(state): State<AppState>,
+) -> Result<Json<Vec<LeaderboardEntry>>, StatusCode> {
+    let limit = limit.min(100);
+    get_leaderboard(
+        Path(game_id),
+        Query(LeaderboardQuery { limit: Some(limit), offset: Some(0) }),
+        State(state),
+    ).await
+}
+
+async fn get_player_scores(
+    Path(player_name): Path<String>,
+    State(state): State<AppState>,
+) -> Result<Json<Vec<LeaderboardEntry>>, StatusCode> {
+    let rows = sqlx::query!(
+        r#"
+        SELECT game_id, score, submitted_at, metadata
+        FROM scores
+        WHERE player_name = $1
+        ORDER BY score DESC, submitted_at DESC
+        LIMIT 50
+        "#,
+        player_name
+    )
+    .fetch_all(&state.db)
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    let mut entries = Vec::new();
+    for (index, row) in rows.iter().enumerate() {
+        // Get rank from Valkey
+        let rank = state.leaderboard.get_player_rank(&row.game_id, &player_name).await
+            .unwrap_or(0);
+
+        entries.push(LeaderboardEntry {
+            rank,
+            player_name: player_name.clone(),
+            score: row.score,
+            game_id: row.game_id.clone(),
+            submitted_at: row.submitted_at,
+            metadata: row.metadata.clone(),
+        });
+    }
+
+    Ok(Json(entries))
+}
+
+async fn list_games(
+    State(state): State<AppState>,
+) -> Result<Json<Vec<serde_json::Value>>, StatusCode> {
+    let rows = sqlx::query!(
+        r#"
+        SELECT game_id, COUNT(*) as score_count, MAX(score) as high_score, MAX(submitted_at) as last_activity
+        FROM scores
+        GROUP BY game_id
+        ORDER BY last_activity DESC
+        "#
+    )
+    .fetch_all(&state.db)
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    let games: Vec<serde_json::Value> = rows.into_iter().map(|row| {
+        serde_json::json!({
+            "game_id": row.game_id,
+            "score_count": row.score_count,
+            "high_score": row.high_score,
+            "last_activity": row.last_activity
+        })
+    }).collect();
+
+    Ok(Json(games))
 }

@@ -1,11 +1,13 @@
-# AWS SAM
-.aws-sam/
-samconfig.toml
-
 # Rust
 target/
-bootstrap
 Cargo.lock
+
+# Environment
+.env
+
+# Containers
+.aws-sam/
+samconfig.toml
 
 # Backup files
 *.bak
@@ -23,10 +25,3 @@ Thumbs.db
 # Logs
 *.log
 logs/
-
-# Environment variables
-.env
-.env.local
-
-# Node modules (if added later)
-node_modules/
