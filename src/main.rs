@@ -7,7 +7,6 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Row};
-use std::collections::HashMap;
 use tower_http::cors::CorsLayer;
 use uuid::Uuid;
 
@@ -46,7 +45,7 @@ pub struct LeaderboardQuery {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::init();
+    tracing_subscriber::fmt::init();
     dotenvy::dotenv().ok();
 
     let database_url = std::env::var("DATABASE_URL")
@@ -90,24 +89,21 @@ async fn submit_score(
     let now = chrono::Utc::now();
 
     // Store in PostgreSQL
-    let result = sqlx::query!(
+    sqlx::query(
         r#"
         INSERT INTO scores (id, player_name, score, game_id, submitted_at, metadata)
         VALUES ($1, $2, $3, $4, $5, $6)
-        "#,
-        score_id,
-        submission.player_name,
-        submission.score,
-        submission.game_id,
-        now,
-        submission.metadata
+        "#
     )
+    .bind(score_id)
+    .bind(&submission.player_name)
+    .bind(submission.score)
+    .bind(&submission.game_id)
+    .bind(now)
+    .bind(&submission.metadata)
     .execute(&state.db)
-    .await;
-
-    if result.is_err() {
-        return Err(StatusCode::INTERNAL_SERVER_ERROR);
-    }
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     // Update Valkey leaderboard
     if let Err(_) = state.leaderboard.add_score(
@@ -138,18 +134,18 @@ async fn get_leaderboard(
     let mut entries = Vec::new();
     for (rank, (player_name, score)) in rankings.into_iter().enumerate() {
         // Get additional data from PostgreSQL
-        let row = sqlx::query!(
+        let row = sqlx::query(
             r#"
             SELECT submitted_at, metadata
             FROM scores
             WHERE player_name = $1 AND game_id = $2 AND score = $3
             ORDER BY submitted_at DESC
             LIMIT 1
-            "#,
-            player_name,
-            game_id,
-            score
+            "#
         )
+        .bind(&player_name)
+        .bind(&game_id)
+        .bind(score)
         .fetch_optional(&state.db)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
@@ -160,8 +156,8 @@ async fn get_leaderboard(
                 player_name,
                 score,
                 game_id: game_id.clone(),
-                submitted_at: row.submitted_at,
-                metadata: row.metadata,
+                submitted_at: row.get("submitted_at"),
+                metadata: row.get("metadata"),
             });
         }
     }
@@ -185,33 +181,34 @@ async fn get_player_scores(
     Path(player_name): Path<String>,
     State(state): State<AppState>,
 ) -> Result<Json<Vec<LeaderboardEntry>>, StatusCode> {
-    let rows = sqlx::query!(
+    let rows = sqlx::query(
         r#"
         SELECT game_id, score, submitted_at, metadata
         FROM scores
         WHERE player_name = $1
         ORDER BY score DESC, submitted_at DESC
         LIMIT 50
-        "#,
-        player_name
+        "#
     )
+    .bind(&player_name)
     .fetch_all(&state.db)
     .await
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     let mut entries = Vec::new();
-    for (index, row) in rows.iter().enumerate() {
+    for row in rows.iter() {
         // Get rank from Valkey
-        let rank = state.leaderboard.get_player_rank(&row.game_id, &player_name).await
+        let game_id: String = row.get("game_id");
+        let rank = state.leaderboard.get_player_rank(&game_id, &player_name).await
             .unwrap_or(0);
 
         entries.push(LeaderboardEntry {
             rank,
             player_name: player_name.clone(),
-            score: row.score,
-            game_id: row.game_id.clone(),
-            submitted_at: row.submitted_at,
-            metadata: row.metadata.clone(),
+            score: row.get("score"),
+            game_id,
+            submitted_at: row.get("submitted_at"),
+            metadata: row.get("metadata"),
         });
     }
 
@@ -221,7 +218,7 @@ async fn get_player_scores(
 async fn list_games(
     State(state): State<AppState>,
 ) -> Result<Json<Vec<serde_json::Value>>, StatusCode> {
-    let rows = sqlx::query!(
+    let rows = sqlx::query(
         r#"
         SELECT game_id, COUNT(*) as score_count, MAX(score) as high_score, MAX(submitted_at) as last_activity
         FROM scores
@@ -235,10 +232,10 @@ async fn list_games(
 
     let games: Vec<serde_json::Value> = rows.into_iter().map(|row| {
         serde_json::json!({
-            "game_id": row.game_id,
-            "score_count": row.score_count,
-            "high_score": row.high_score,
-            "last_activity": row.last_activity
+            "game_id": row.get::<String, _>("game_id"),
+            "score_count": row.get::<i64, _>("score_count"),
+            "high_score": row.get::<Option<i64>, _>("high_score"),
+            "last_activity": row.get::<chrono::DateTime<chrono::Utc>, _>("last_activity")
         })
     }).collect();
 

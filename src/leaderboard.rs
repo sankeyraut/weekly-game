@@ -17,10 +17,10 @@ impl LeaderboardService {
         let key = format!("leaderboard:{}", game_id);
         
         // Add to sorted set (higher scores = better rank)
-        conn.zadd(&key, player_name, score).await?;
+        conn.zadd::<_, _, _, ()>(&key, player_name, score).await?;
         
         // Set expiry for cleanup (optional - 30 days)
-        conn.expire(&key, 30 * 24 * 3600).await?;
+        conn.expire::<_, ()>(&key, 30 * 24 * 3600).await?;
         
         Ok(())
     }
@@ -31,7 +31,7 @@ impl LeaderboardService {
         
         // Get top scores in descending order
         let results: Vec<(String, i64)> = conn
-            .zrevrange_withscores(&key, offset, offset + limit - 1)
+            .zrevrange_withscores(&key, offset as isize, (offset + limit - 1) as isize)
             .await?;
         
         Ok(results)
@@ -66,7 +66,7 @@ impl LeaderboardService {
         let mut conn = self.client.get_multiplexed_async_connection().await?;
         let key = format!("leaderboard:{}", game_id);
         
-        conn.zrem(&key, player_name).await?;
+        conn.zrem::<_, _, ()>(&key, player_name).await?;
         Ok(())
     }
 
@@ -81,7 +81,7 @@ impl LeaderboardService {
             let end = rank + range;
             
             let results: Vec<(String, i64)> = conn
-                .zrevrange_withscores(&key, start, end)
+                .zrevrange_withscores(&key, start as isize, end as isize)
                 .await?;
             
             let with_ranks: Vec<(String, i64, i64)> = results

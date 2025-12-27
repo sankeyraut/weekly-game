@@ -3,7 +3,7 @@ FROM rust:1.75-alpine AS builder
 RUN apk add --no-cache musl-dev
 
 WORKDIR /app
-COPY Cargo.toml Cargo.lock ./
+COPY Cargo.toml ./
 COPY src/ src/
 COPY migrations/ migrations/
 
