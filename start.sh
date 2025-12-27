@@ -48,22 +48,38 @@ fi
 echo "⏳ Waiting for services to start..."
 sleep 10
 
-# Check and build/start Rust API (reuse existing if available)
+# Build locally and create simple container
+echo "🦀 Building Rust API locally..."
+cargo build --release
+
+# Create simple container with pre-built binary
+echo "🐳 Creating API container..."
 if podman ps -a --format "{{.Names}}" | grep -q "^leaderboard-api$"; then
-    echo "🦀 Reusing existing Rust API container..."
-    podman start leaderboard-api 2>/dev/null || true
-else
-    echo "🦀 Building and starting Rust API..."
-    podman build -t leaderboard-api .
-    
-    podman run -d \
-        --name leaderboard-api \
-        --network leaderboard-net \
-        -e DATABASE_URL=postgres://leaderboard:password@leaderboard-postgres:5432/leaderboard \
-        -e REDIS_URL=redis://leaderboard-valkey:6379 \
-        -e RUST_LOG=info \
-        leaderboard-api
+    podman stop leaderboard-api 2>/dev/null || true
+    podman rm leaderboard-api 2>/dev/null || true
 fi
+
+# Create a simple container with the binary
+cat > Dockerfile.simple << 'EOF'
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y ca-certificates && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY target/release/leaderboard-api /app/
+COPY migrations /app/migrations
+EXPOSE 3000
+CMD ["./leaderboard-api"]
+EOF
+
+podman build -f Dockerfile.simple -t leaderboard-api-simple .
+rm Dockerfile.simple
+
+podman run -d \
+    --name leaderboard-api \
+    --network leaderboard-net \
+    -e DATABASE_URL=postgres://leaderboard:password@leaderboard-postgres:5432/leaderboard \
+    -e REDIS_URL=redis://leaderboard-valkey:6379 \
+    -e RUST_LOG=info \
+    leaderboard-api-simple
 
 # Check and start nginx (reuse existing if available)
 if podman ps -a --format "{{.Names}}" | grep -q "^leaderboard-nginx$"; then
