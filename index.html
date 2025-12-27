@@ -344,16 +344,16 @@
             }
             
             try {
-                const response = await fetch('https://your-api-gateway-url/scores', {
+                const response = await fetch('/api/scores', {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
                     },
                     body: JSON.stringify({
-                        name: name,
+                        player_name: name,
                         score: gameState.score,
-                        level: gameState.level,
-                        timestamp: new Date().toISOString()
+                        game_id: "speed-click",
+                        metadata: { level: gameState.level }
                     })
                 });
                 
@@ -371,13 +371,13 @@
 
         async function loadLeaderboard() {
             try {
-                const response = await fetch('https://your-api-gateway-url/scores');
+                const response = await fetch('/api/leaderboard/speed-click');
                 const scores = await response.json();
                 
                 const leaderboard = document.getElementById('leaderboard');
                 leaderboard.innerHTML = scores.slice(0, 10).map((score, index) => 
                     `<div class="leaderboard-entry">
-                        <span>${index + 1}. ${score.name} (L${score.level || 1})</span>
+                        <span>${score.rank}. ${score.player_name} (L${score.metadata?.level || 1})</span>
                         <span>${score.score}</span>
                     </div>`
                 ).join('');

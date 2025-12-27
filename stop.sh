@@ -1,17 +1,17 @@
 #!/bin/bash
 
-echo "🛑 Stopping Leaderboard API..."
+echo "🛑 Stopping Leaderboard system..."
 
 # Stop containers
-podman stop leaderboard-api leaderboard-postgres leaderboard-valkey 2>/dev/null || true
+podman stop leaderboard-nginx leaderboard-api leaderboard-postgres leaderboard-valkey 2>/dev/null || true
 
-# Remove containers
-podman rm leaderboard-api leaderboard-postgres leaderboard-valkey 2>/dev/null || true
-
-echo "✅ Leaderboard API stopped!"
+echo "✅ Leaderboard system stopped!"
 echo ""
-echo "💾 Data volumes preserved:"
-echo "  - leaderboard-postgres-data"
-echo "  - leaderboard-valkey-data"
+echo "💾 Containers and data preserved for reuse:"
+echo "  - leaderboard-postgres (with leaderboard-postgres-data volume)"
+echo "  - leaderboard-valkey (with leaderboard-valkey-data volume)"
+echo "  - leaderboard-api (image cached)"
+echo "  - leaderboard-nginx"
 echo ""
-echo "🗑️  To remove all data: podman volume rm leaderboard-postgres-data leaderboard-valkey-data"
+echo "🔄 Next ./start.sh will reuse existing containers"
+echo "🗑️  To remove all: podman rm leaderboard-nginx leaderboard-api leaderboard-postgres leaderboard-valkey"

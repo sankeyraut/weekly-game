@@ -27,6 +27,7 @@ A high-performance web-based leaderboard API built with Rust, using Valkey for r
 - **Backend**: Rust with Axum web framework
 - **Ranking**: Valkey (Redis-compatible) for sorted sets
 - **Persistence**: PostgreSQL with optimized indexes
+- **Web Server**: nginx reverse proxy
 - **Containerization**: Podman with reusable containers
 - **Migrations**: SQLx for database schema management
 
@@ -42,17 +43,24 @@ A high-performance web-based leaderboard API built with Rust, using Valkey for r
 ```
 
 This will:
+- **Reuse existing containers** if available (PostgreSQL, Valkey, API, nginx)
 - Start PostgreSQL container with persistent volume
 - Start Valkey container with persistent volume  
 - Build and start the Rust API server
+- Start nginx reverse proxy serving the web app
 - Run database migrations automatically
 
-### 2. Test the API
+### 2. Access the Application
+- **Web App**: http://localhost:8080
+- **API**: http://localhost:8080/api/
+- **Health Check**: http://localhost:8080/health
+
+### 3. Test the API
 ```bash
 ./test-api.sh
 ```
 
-### 3. Stop the Services
+### 4. Stop the Services
 ```bash
 ./stop.sh
 ```
@@ -61,7 +69,7 @@ This will:
 
 ### Submit a Score
 ```bash
-curl -X POST http://localhost:3000/scores \
+curl -X POST http://localhost:8080/api/scores \
   -H "Content-Type: application/json" \
   -d '{
     "player_name": "Alice",
@@ -73,12 +81,12 @@ curl -X POST http://localhost:3000/scores \
 
 ### Get Leaderboard
 ```bash
-curl http://localhost:3000/leaderboard/speed-click?limit=10&offset=0
+curl http://localhost:8080/api/leaderboard/speed-click?limit=10&offset=0
 ```
 
 ### Get Top 5 Scores
 ```bash
-curl http://localhost:3000/leaderboard/speed-click/top/5
+curl http://localhost:8080/api/leaderboard/speed-click/top/5
 ```
 
 ## Architecture
