@@ -361,12 +361,30 @@
                     document.getElementById('playerName').value = '';
                     loadLeaderboard();
                 } else {
-                    alert('Failed to submit score');
+                    // Fallback to local storage if API not available
+                    saveScoreLocally(name, gameState.score, gameState.level);
                 }
             } catch (error) {
-                console.error('Error submitting score:', error);
-                alert('Failed to submit score');
+                console.error('API not available, saving locally:', error);
+                saveScoreLocally(name, gameState.score, gameState.level);
             }
+        }
+
+        function saveScoreLocally(name, score, level) {
+            let scores = JSON.parse(localStorage.getItem('localScores') || '[]');
+            scores.push({
+                player_name: name,
+                score: score,
+                level: level,
+                timestamp: new Date().toISOString()
+            });
+            scores.sort((a, b) => b.score - a.score);
+            scores = scores.slice(0, 10); // Keep top 10
+            localStorage.setItem('localScores', JSON.stringify(scores));
+            
+            document.getElementById('playerName').value = '';
+            loadLeaderboard();
+            alert('Score saved locally! (API not available)');
         }
 
         async function loadLeaderboard() {
