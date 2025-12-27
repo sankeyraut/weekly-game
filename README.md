@@ -113,12 +113,17 @@ curl http://localhost:8080/api/leaderboard/speed-click/top/5
 
 ### Run Locally (without containers)
 ```bash
-# Start PostgreSQL and Valkey containers only
-podman run -d --name postgres -p 5432:5432 -e POSTGRES_DB=leaderboard -e POSTGRES_USER=leaderboard -e POSTGRES_PASSWORD=password postgres:16-alpine
-podman run -d --name valkey -p 6379:6379 valkey/valkey:7.2-alpine
+# Option 1: Use local services
+brew services start postgresql redis
+./run-local.sh
 
-# Run the API locally
+# Option 2: Use Docker for databases only
+docker run -d --name postgres -p 5432:5432 -e POSTGRES_DB=leaderboard -e POSTGRES_USER=leaderboard -e POSTGRES_PASSWORD=password postgres:16-alpine
+docker run -d --name valkey -p 6379:6379 valkey/valkey:7.2-alpine
 cargo run
+
+# Test local API
+./test-local.sh
 ```
 
 ### Database Migrations
