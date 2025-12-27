@@ -1,6 +1,6 @@
-FROM rust:1.82-alpine AS builder
+FROM rust:latest AS builder
 
-RUN apk add --no-cache musl-dev
+RUN apt-get update && apt-get install -y pkg-config libssl-dev && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 COPY Cargo.toml ./
@@ -9,8 +9,8 @@ COPY migrations/ migrations/
 
 RUN cargo build --release
 
-FROM alpine:latest
-RUN apk add --no-cache ca-certificates
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 
 COPY --from=builder /app/target/release/leaderboard-api /app/
